@@ -55,6 +55,19 @@ internal static class BrightnessTargets
         public uint Minimum => 0;
         public uint Maximum => 100;
         public uint Original => original;
+        public uint ReadCurrent()
+        {
+            using var searcher = new ManagementObjectSearcher(@"root\wmi", "SELECT InstanceName, CurrentBrightness FROM WmiMonitorBrightness WHERE Active = TRUE");
+            searcher.Options.Timeout = TimeSpan.FromSeconds(5);
+            using var items = searcher.Get();
+            foreach (ManagementObject item in items)
+            {
+                using (item)
+                    if (string.Equals((string)item["InstanceName"], instance, StringComparison.OrdinalIgnoreCase))
+                        return Convert.ToUInt32(item["CurrentBrightness"] ?? throw new IOException("輝度を取得できません"));
+            }
+            throw new IOException("画面が見つかりません");
+        }
         public void Set(uint value)
         {
             using var searcher = new ManagementObjectSearcher(@"root\wmi", "SELECT * FROM WmiMonitorBrightnessMethods");
@@ -90,6 +103,14 @@ internal static class BrightnessTargets
         public uint Minimum { get; private set; }
         public uint Maximum { get; private set; }
         public uint Original { get; private set; }
+        public uint ReadCurrent()
+        {
+            uint current;
+            bool ok = vcp ? GetVCPFeatureAndVCPFeatureReply(handle, 0x10, out _, out current, out _)
+                          : GetMonitorBrightness(handle, out _, out current, out _);
+            if (!ok) throw new Win32Exception(Marshal.GetLastWin32Error());
+            return current;
+        }
         public void Capture()
         {
             if (GetMonitorBrightness(handle, out uint minimum, out uint current, out uint maximum))

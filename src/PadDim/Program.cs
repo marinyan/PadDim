@@ -23,7 +23,7 @@ internal static class Program
             Application.Run(form);
             return;
         }
-        if (args.Length == 2 && args[0] == "--test-brightness")
+        if (args.Length == 2 && args[0] is "--test-brightness" or "--test-fade-interrupt")
         {
             var diagnostics = new List<string>();
             var targets = BrightnessTargets.Discover(diagnostics);
@@ -36,16 +36,13 @@ internal static class Program
                 try
                 {
                     const int level = 90; // Small relative dim for the real-device diagnostic.
-                    var errors = session.Dim([target], level, () => true, 1000);
+                    bool interrupt = args[0] == "--test-fade-interrupt";
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    var errors = session.Dim([target], level, () => !interrupt || watch.ElapsedMilliseconds < 650, 1000);
                     if (errors.Count > 0) throw new InvalidOperationException(string.Join("; ", errors));
-                    var check = BrightnessTargets.Discover([]);
-                    try
-                    {
-                        var found = check.Single(t => t.Name == target.Name);
-                        diagnostics.Add($"変更: {target.Original} → {found.Original} (元の輝度の約{level}%)");
-                        if (found.Original >= target.Original) throw new InvalidOperationException("輝度の低下を確認できませんでした");
-                    }
-                    finally { foreach (var item in check) item.Dispose(); }
+                    uint current = target.ReadCurrent();
+                    diagnostics.Add($"{(interrupt ? "フェード中断" : "変更")}: {target.Original} → {current}");
+                    if (current >= target.Original) throw new InvalidOperationException("輝度の低下を確認できませんでした");
                 }
                 catch (Exception ex) { diagnostics.Add($"FAIL: {ex.Message}"); Environment.ExitCode = 1; }
                 finally

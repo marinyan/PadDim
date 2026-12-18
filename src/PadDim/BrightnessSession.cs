@@ -7,6 +7,7 @@ public interface IBrightnessTarget : IDisposable
     uint Minimum { get; }
     uint Maximum { get; }
     uint Original { get; }
+    uint ReadCurrent();
     void Set(uint value);
 }
 
@@ -62,13 +63,39 @@ public sealed class BrightnessSession(BrightnessRecovery? recovery = null)
     }
     public static uint FadeValue(uint start, uint end, double progress) =>
         (uint)Math.Round(start + (end - (double)start) * Math.Clamp(progress, 0, 1));
-    public List<string> Restore()
+    internal static void Verify(IBrightnessTarget target, uint expected)
+    {
+        uint actual = target.ReadCurrent();
+        if (actual != expected)
+            throw new IOException($"輝度が戻っていません（現在 {actual}、復元先 {expected}）");
+    }
+    public List<string> Restore(Action<int>? delay = null)
     {
         var errors = new List<string>();
-        foreach (var target in pending.ToArray())
+        delay ??= Thread.Sleep;
+        // Send the first restore to every display before waiting for drivers to settle.
+        foreach (int settleMs in new[] { 200, 350, 600 })
         {
-            try { target.Set(target.Original); recovery?.Complete(target.RecoveryId); pending.Remove(target); target.Dispose(); }
-            catch (Exception ex) { errors.Add($"{target.Name}: 復元できません — {ex.Message}"); }
+            if (pending.Count == 0) break;
+            errors.Clear();
+            var written = new List<IBrightnessTarget>();
+            foreach (var target in pending)
+            {
+                try { target.Set(target.Original); written.Add(target); }
+                catch (Exception ex) { errors.Add($"{target.Name}: 復元できません — {ex.Message}"); }
+            }
+            delay(settleMs);
+            foreach (var target in written)
+            {
+                try
+                {
+                    Verify(target, target.Original);
+                    recovery?.Complete(target.RecoveryId);
+                    pending.Remove(target);
+                    target.Dispose();
+                }
+                catch (Exception ex) { errors.Add($"{target.Name}: 復元できません — {ex.Message}"); }
+            }
         }
         return errors;
     }

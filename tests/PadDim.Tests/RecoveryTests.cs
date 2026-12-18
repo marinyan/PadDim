@@ -32,6 +32,23 @@ static class RecoveryTests
             failed.Fail = false;
             Check(session.Restore().Count == 0 && new BrightnessRecovery(path).Count == 0, "Restore retry clears record after success");
 
+            var late = new RecoveryTarget("late", 80);
+            long elapsed = 0;
+            session.Dim([late], 0, () => elapsed < 500, 1000, ms => elapsed += ms, () => elapsed);
+            uint partial = late.Last;
+            int attempts = 0;
+            var result = session.Restore(_ =>
+            {
+                Check(new BrightnessRecovery(path).Count == 1, "Keep original while restore is unconfirmed");
+                if (++attempts == 1) late.Set(partial); // A delayed fade write wins after Set returned success.
+            });
+            Check(partial is > 0 and < 80 && attempts == 2 && late.Last == 80 && result.Count == 0 && journal.Count == 0,
+                "An interrupted fade retries a silently overwritten restore without another input");
+            session.Dim([late], 0, () => true);
+            Check(session.Restore(_ => late.Set(12)).Count == 1 && session.PendingCount == 1 && new BrightnessRecovery(path).Count == 1,
+                "Persistent readback mismatch keeps recovery available");
+            Check(session.Restore(_ => {}).Count == 0 && late.Last == 80, "Retry uses original rather than partial brightness");
+
             journal.Capture(new RecoveryTarget("panel-a", 65));
             var wrong = new RecoveryTarget("panel-b", 0);
             Check(journal.Recover([wrong]).Count == 1 && wrong.Writes == 0 && journal.Count == 1, "Never restore another monitor; keep disconnected record");
@@ -77,6 +94,7 @@ static class RecoveryTests
         public uint Maximum { get; init; } = 100;
         public uint Original { get; } = original;
         public uint Last { get; private set; } = original;
+        public uint ReadCurrent() => Last;
         public int Writes { get; private set; }
         public bool Fail { get; set; }
         public void Set(uint value) { beforeWrite?.Invoke(value); Writes++; if (Fail) throw new IOException("Driver failure"); Last = value; }

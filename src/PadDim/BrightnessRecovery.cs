@@ -51,7 +51,13 @@ public sealed class BrightnessRecovery(string path)
                 var target = matches[0];
                 if (target.Minimum != entry.Minimum || target.Maximum != entry.Maximum)
                 { errors.Add($"{target.Name}: 輝度範囲が変わったため復元を保留します。"); continue; }
-                try { target.Set(entry.Original); Complete(entry.Id); }
+                try
+                {
+                    target.Set(entry.Original);
+                    Thread.Sleep(200);
+                    BrightnessSession.Verify(target, entry.Original);
+                    Complete(entry.Id);
+                }
                 catch (Exception ex) { errors.Add($"{target.Name}: 復元できません — {ex.Message}"); }
             }
         }

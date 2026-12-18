@@ -47,8 +47,7 @@ Check(cancelled.Values[^1] == 90, "Cancelled fade restores original brightness")
 var failing = new FakeTarget(70) { FailNext = true };
 Check(session.Dim([failing], 20, () => true).Count == 1 && session.PendingCount == 1, "Failed write keeps original for recovery");
 failing.FailNext = true;
-Check(session.Restore().Count == 1 && session.PendingCount == 1 && !failing.Disposed, "Failed restore retains target for retry");
-Check(session.Restore().Count == 0 && failing.Values[^1] == 70, "Retry restores preserved original");
+Check(session.Restore().Count == 0 && session.PendingCount == 0 && failing.Disposed && failing.Values[^1] == 70, "Transient restore failure is retried automatically");
 var untouched = new FakeTarget(60);
 session.Dim([untouched], 20, () => false);
 Check(untouched.Values.Count == 0 && untouched.Disposed, "Cancellation before writes leaves display untouched");
@@ -124,6 +123,7 @@ sealed class FakeTarget(uint original) : IBrightnessTarget
     public uint Maximum => 100;
     public uint Original => original;
     public List<uint> Values { get; } = [];
+    public uint ReadCurrent() => Values.Count == 0 ? Original : Values[^1];
     public bool Disposed { get; private set; }
     public bool FailNext { get; set; }
     public void Set(uint value) { if (FailNext) { FailNext = false; throw new IOException("Simulated driver failure"); } Values.Add(value); }
